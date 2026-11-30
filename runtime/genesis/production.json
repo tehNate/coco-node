@@ -1,0 +1,37 @@
+{
+  "pallet_balances": {
+    "balances": [
+      ["5FxSwukWHYTpzUD9Bc2n3gfW1wsV1uYfswxdrjShYaqoGaSr", 1000000000000000000000000],
+      ["5FCu6EoLe88bDxqNaF85hc5bS4AYy9UNe42V5pAQxHKxhhkG", 100000000000000000000000],
+      ["5C7mZufeC32Kwh5HRc3tT4oVL5CRQ4sMiNHd7DkFBs1rfbPa", 100000000000000000000000],
+      ["5GpaiW1iVXCejvm1CDGK5q2PTTWtjE4GLLQEZ3VzVsMEP8ZQ", 500000000000000000000000]
+    ]
+  },
+  "pallet_sudo": {
+    "key": "5CAuwUcPvdmjPNaHZ8bc946scZGoBArq6GwJ21G2xsBp6q7L"
+  },
+  "pallet_assets": {
+    "assets": [],
+    "metadata": [],
+    "accounts": [],
+    "reserves": []
+  },
+  "pallet_bridge": {
+    "relayers": ["5DDRNhu2CoYiU1xUWePUkSzAHagg933Hv3uR6hwngSxXKvKa"],
+    "bridgeConfigStore": {
+      "relayerThreshold": 1,
+      "fee": 0,
+      "paused": false
+    }
+  },
+  "pallet_kyc": {
+    "kycProviders": ["5HU35LHzY3RDD2CEiqHxghbuosUn39kYohtMDvhupLP68JuN"],
+    "kycApprovals": []
+  },
+  "pallet_voting": {
+    "unionDeposit": 1000000000000,
+    "minUnionMembers": 10,
+    "nextTemplateId": 1,
+    "countryTemplates": []
+  }
+}

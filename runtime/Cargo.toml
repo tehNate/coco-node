@@ -1,0 +1,205 @@
+[package]
+name = "coco-substrate-runtime"
+version = "0.1.0"
+authors = ["Company Coin Corp"]
+edition = "2021"
+description = "CoCo Substrate Runtime"
+license = "AGPL-3.0"
+homepage = "https://companycoin.io"
+repository = "https://github.com/company-coin/coco-substrate"
+
+[package.metadata.docs.rs]
+targets = ["x86_64-unknown-linux-gnu"]
+
+[dependencies]
+# Substrate dependencies
+codec = { workspace = true }
+scale-info = { workspace = true, features = ["derive"] }
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, default-features = false }
+sp-keyring = { workspace = true, default-features = false }
+
+frame-benchmarking = { workspace = true, optional = true }
+frame-executive = { workspace = true }
+frame-support = { workspace = true }
+frame-system = { workspace = true }
+frame-system-benchmarking = { workspace = true, optional = true }
+frame-system-rpc-runtime-api = { workspace = true }
+frame-try-runtime = { workspace = true, optional = true }
+pallet-assets = { workspace = true }
+pallet-aura = { workspace = true }
+pallet-balances = { workspace = true }
+pallet-grandpa = { workspace = true }
+pallet-sudo = { workspace = true }
+pallet-timestamp = { workspace = true }
+pallet-transaction-payment = { workspace = true }
+pallet-transaction-payment-rpc-runtime-api = { workspace = true }
+sp-api = { workspace = true }
+sp-block-builder = { workspace = true }
+sp-consensus-aura = { workspace = true }
+sp-consensus-grandpa = { workspace = true }
+sp-core = { workspace = true }
+sp-genesis-builder = { workspace = true }
+sp-inherents = { workspace = true }
+sp-io = { workspace = true }
+sp-offchain = { workspace = true }
+sp-runtime = { workspace = true }
+sp-session = { workspace = true }
+sp-std = { workspace = true }
+sp-transaction-pool = { workspace = true }
+sp-version = { workspace = true }
+
+# Local pallets
+pallet-kyc = { workspace = true }
+pallet-product-nft = { workspace = true }
+pallet-rewards = { workspace = true }
+pallet-swap = { workspace = true }
+pallet-oracle = { workspace = true }
+pallet-supply-chain = { workspace = true }
+pallet-dispute = { workspace = true }
+pallet-loyalty = { workspace = true }
+pallet-micro-finance = { workspace = true }
+pallet-rental = { workspace = true }
+pallet-bridge = { workspace = true }
+pallet-authority-rotation = { workspace = true }
+pallet-sanctions = { workspace = true }
+pallet-voting = { workspace = true }
+pallet-contract-registry = { workspace = true }
+pallet-org = { workspace = true }
+pallet-shielded-coin = { workspace = true }
+pallet-analysis = { workspace = true }
+
+# Smart contracts (re-enabled after SDK upgrade to stable2512-3)
+# pallet-contracts disabled (SDK compat)
+
+# Wasm execution
+sp-wasm-interface = { workspace = true, optional = true }
+
+
+
+[build-dependencies]
+substrate-wasm-builder = { workspace = true }
+
+[features]
+default = ["std"]
+std = [
+    "codec/std",
+    "scale-info/std",
+    "serde",
+    "serde_json/std",
+    "sp-keyring/std",
+    "sp-wasm-interface",
+    
+    "frame-benchmarking?/std",
+    "frame-executive/std",
+    "frame-support/std",
+    "frame-system/std",
+    "frame-system-benchmarking?/std",
+    "frame-system-rpc-runtime-api/std",
+    "frame-try-runtime?/std",
+    "pallet-assets/std",
+    "pallet-aura/std",
+    "pallet-balances/std",
+    # "pallet-contracts/std",
+    "pallet-grandpa/std",
+    "pallet-sudo/std",
+    "pallet-timestamp/std",
+    "pallet-transaction-payment/std",
+    "pallet-transaction-payment-rpc-runtime-api/std",
+    "sp-api/std",
+    "sp-block-builder/std",
+    "sp-consensus-aura/std",
+    "sp-consensus-grandpa/std",
+    "sp-core/std",
+    "sp-genesis-builder/std",
+    "sp-inherents/std",
+    "sp-io/std",
+    "sp-offchain/std",
+    "sp-runtime/std",
+    "sp-session/std",
+    "sp-std/std",
+    "sp-transaction-pool/std",
+    "sp-version/std",
+    # "sp-consensus-babe/std",
+    
+    "pallet-kyc/std",
+    "pallet-product-nft/std",
+    "pallet-rewards/std",
+    "pallet-swap/std",
+    "pallet-oracle/std",
+    "pallet-supply-chain/std",
+    "pallet-dispute/std",
+    "pallet-loyalty/std",
+    "pallet-micro-finance/std",
+    "pallet-rental/std",
+    "pallet-bridge/std",
+    "pallet-authority-rotation/std",
+    "pallet-sanctions/std",
+    "pallet-voting/std",
+    "pallet-contract-registry/std",
+    "pallet-org/std",
+    "pallet-shielded-coin/std",
+    "pallet-analysis/std",
+]
+
+runtime-benchmarks = [
+    "frame-benchmarking/runtime-benchmarks",
+    "frame-support/runtime-benchmarks",
+    "frame-system/runtime-benchmarks",
+    "frame-system-benchmarking/runtime-benchmarks",
+    "pallet-assets/runtime-benchmarks",
+    "pallet-balances/runtime-benchmarks",
+    "pallet-grandpa/runtime-benchmarks",
+    "pallet-sudo/runtime-benchmarks",
+    "pallet-timestamp/runtime-benchmarks",
+    "sp-runtime/runtime-benchmarks",
+    
+    "pallet-kyc/runtime-benchmarks",
+    "pallet-product-nft/runtime-benchmarks",
+    "pallet-rewards/runtime-benchmarks",
+    "pallet-swap/runtime-benchmarks",
+    "pallet-oracle/runtime-benchmarks",
+    "pallet-supply-chain/runtime-benchmarks",
+    # "pallet-contracts/runtime-benchmarks",
+    "pallet-micro-finance/runtime-benchmarks",
+    "pallet-rental/runtime-benchmarks",
+    "pallet-bridge/runtime-benchmarks",
+    "pallet-dispute/runtime-benchmarks",
+    "pallet-loyalty/runtime-benchmarks",
+    "pallet-voting/runtime-benchmarks",
+    "pallet-contract-registry/runtime-benchmarks",
+    "pallet-org/runtime-benchmarks",
+    "pallet-shielded-coin/runtime-benchmarks",
+    "pallet-analysis/runtime-benchmarks",
+]
+
+try-runtime = [
+    "frame-executive/try-runtime",
+    "frame-support/try-runtime",
+    "frame-system/try-runtime",
+    "frame-try-runtime/try-runtime",
+    "pallet-assets/try-runtime",
+    "pallet-balances/try-runtime",
+    "pallet-grandpa/try-runtime",
+    "pallet-sudo/try-runtime",
+    "pallet-timestamp/try-runtime",
+    "pallet-transaction-payment/try-runtime",
+    "sp-runtime/try-runtime",
+    
+    "pallet-kyc/try-runtime",
+    "pallet-product-nft/try-runtime",
+    "pallet-rewards/try-runtime",
+    "pallet-swap/try-runtime",
+    "pallet-oracle/try-runtime",
+    "pallet-supply-chain/try-runtime",
+    # "pallet-contracts/try-runtime",
+    "pallet-dispute/try-runtime",
+    "pallet-loyalty/try-runtime",
+    "pallet-voting/try-runtime",
+    "pallet-contract-registry/try-runtime",
+    "pallet-org/try-runtime",
+    "pallet-shielded-coin/try-runtime",
+    "pallet-analysis/try-runtime",
+    "pallet-authority-rotation/try-runtime",
+    "pallet-sanctions/try-runtime",
+]

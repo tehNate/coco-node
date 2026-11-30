@@ -1,0 +1,46 @@
+[package]
+name = "pallet-authority-rotation"
+version = "0.1.0"
+authors = ["Company Coin Corp"]
+edition = "2021"
+license = "AGPL-3.0"
+homepage = "https://companycoin.io"
+
+[dependencies]
+frame-support = { workspace = true }
+frame-system = { workspace = true }
+pallet-aura = { workspace = true }
+pallet-grandpa = { workspace = true }
+sp-consensus-aura = { workspace = true }
+sp-consensus-grandpa = { workspace = true }
+sp-runtime = { workspace = true }
+sp-std = { workspace = true }
+sp-io = { workspace = true }
+codec = { package = "parity-scale-codec", version = "3.6.1", default-features = false, features = ["derive"] }
+scale-info = { version = "2.10.0", default-features = false, features = ["derive"] }
+
+[dev-dependencies]
+pallet-timestamp = { workspace = true, features = ["std"] }
+sp-core = { workspace = true, features = ["std"] }
+
+[features]
+default = ["std"]
+std = [
+    "codec/std",
+    "scale-info/std",
+    "frame-support/std",
+    "frame-system/std",
+    "pallet-aura/std",
+    "pallet-grandpa/std",
+    "sp-consensus-aura/std",
+    "sp-consensus-grandpa/std",
+    "sp-runtime/std",
+    "sp-std/std",
+    "sp-io/std",
+]
+try-runtime = [
+    "frame-support/try-runtime",
+    "frame-system/try-runtime",
+    "pallet-aura/try-runtime",
+    "pallet-grandpa/try-runtime",
+]
