@@ -1,0 +1,11 @@
+[package]
+name = "substrate-prometheus-endpoint"
+version = "0.17.7"
+edition = "2021"
+description = "Stub prometheus endpoint for WASM builds"
+license = "AGPL-3.0"
+
+[dependencies]
+log = { version = "0.4", default-features = false }
+thiserror = "2.0"
+prometheus = "0.13"
