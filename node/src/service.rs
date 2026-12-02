@@ -1,7 +1,7 @@
 use futures::FutureExt;
 use sc_client_api::{Backend, BlockBackend};
 use sc_consensus_aura::{ImportQueueParams, SlotProportion, StartAuraParams};
-use sc_consensus_grandpa::{GrandpaPruningFilter, SharedVoterState};
+use sc_consensus_grandpa::{AuthoritySetHardFork, GrandpaPruningFilter, SharedVoterState, block_import_with_authority_set_hard_forks};
 use sc_service::{error::Error as ServiceError, Configuration, TaskManager, WarpSyncConfig};
 use sc_telemetry::{Telemetry, TelemetryWorker};
 use sc_transaction_pool_api::OffchainTransactionPoolFactory;
@@ -73,13 +73,29 @@ pub fn new_partial(config: &Configuration) -> Result<Service, ServiceError> {
         .build(),
     );
 
-    let (grandpa_block_import, grandpa_link) = sc_consensus_grandpa::block_import(
-        client.clone(),
-        GRANDPA_JUSTIFICATION_PERIOD,
-        &client,
-        select_chain.clone(),
-        telemetry.as_ref().map(|x| x.handle()),
-    )?;
+    let grandpa_hardfork = load_grandpa_hardfork();
+    let (grandpa_block_import, grandpa_link) = if let Some(fork) = grandpa_hardfork {
+        eprintln!(
+            "GRANDPA HARD FORK ACTIVE: set_id={} block_number={} last_finalized={:?} authorities={}",
+            fork.set_id, fork.block.1, fork.last_finalized, fork.authorities.len()
+        );
+        block_import_with_authority_set_hard_forks(
+            client.clone(),
+            GRANDPA_JUSTIFICATION_PERIOD,
+            &client,
+            select_chain.clone(),
+            vec![fork],
+            telemetry.as_ref().map(|x| x.handle()),
+        )?
+    } else {
+        sc_consensus_grandpa::block_import(
+            client.clone(),
+            GRANDPA_JUSTIFICATION_PERIOD,
+            &client,
+            select_chain.clone(),
+            telemetry.as_ref().map(|x| x.handle()),
+        )?
+    };
 
     let cidp_client = client.clone();
     let import_queue =
@@ -121,6 +137,44 @@ pub fn new_partial(config: &Configuration) -> Result<Service, ServiceError> {
         select_chain,
         transaction_pool,
         other: (grandpa_block_import, grandpa_link, telemetry),
+    })
+}
+
+
+fn load_grandpa_hardfork() -> Option<AuthoritySetHardFork<Block>> {
+    let path = std::env::var("COCO_GRANDPA_HARDFORK").ok()?;
+    let raw = std::fs::read_to_string(&path).ok()?;
+    let v: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    let set_id = v.get("set_id")?.as_u64()?;
+    let block_hash = v.get("block_hash")?.as_str()?;
+    let block_number = v.get("block_number")?.as_u64()? as u32;
+    let last_finalized = v.get("last_finalized").and_then(|x| x.as_u64()).map(|x| x as u32);
+    let arr = v.get("authorities")?.as_array()?;
+    let mut authorities = Vec::new();
+    for item in arr {
+        let pair = item.as_array()?;
+        let hex = pair.first()?.as_str()?.trim_start_matches("0x");
+        if hex.len() != 64 { return None; }
+        let mut key = [0u8; 32];
+        for i in 0..32 {
+            key[i] = u8::from_str_radix(&hex[i*2..i*2+2], 16).ok()?;
+        }
+        let weight = pair.get(1).and_then(|x| x.as_u64()).unwrap_or(1);
+        authorities.push((sp_core::ed25519::Public::from_raw(key).into(), weight));
+    }
+    if authorities.is_empty() { return None; }
+    let h = block_hash.trim_start_matches("0x");
+    if h.len() != 64 { return None; }
+    let mut hash_bytes = [0u8; 32];
+    for i in 0..32 {
+        hash_bytes[i] = u8::from_str_radix(&h[i*2..i*2+2], 16).ok()?;
+    }
+    let hash = sp_core::H256::from(hash_bytes);
+    Some(AuthoritySetHardFork {
+        set_id,
+        block: (hash.into(), block_number),
+        authorities,
+        last_finalized,
     })
 }
 
