@@ -85,7 +85,15 @@ fn local_genesis() -> serde_json::Value {
     serde_json::to_value(config).expect("GenesisConfig serialization should work; qed")
 }
 
-/// Mainnet chain spec — 25,000,000 COCO total supply, 3 validators
+/// HISTORICAL mainnet genesis builder — do NOT use for deployment.
+///
+/// The live chain uses the pinned JSON spec in
+/// `coco-validator/chain-spec/mainnet-spec.json`; its genesis hash is
+/// `0xb5fa1bef946096bd2cf814d3a284702583b248f4db8d8d1e13dc027239dd0e2f`.
+/// This function is retained for tests/history. The Substrate development
+/// keyring entries below are NOT live authority/sudo keys; production
+/// authorities were rotated on chain. Changing them would change the genesis
+/// and is not a valid mainnet operation.
 pub fn mainnet_chain_spec() -> Result<ChainSpec, String> {
     let wasm = WASM_BINARY.ok_or_else(|| "WASM binary not available. Build the WASM runtime first.".to_string())?;
     Ok(ChainSpec::builder(wasm, None)
@@ -135,22 +143,24 @@ fn mainnet_genesis() -> serde_json::Value {
         },
         aura: coco_substrate_runtime::AuraConfig {
             authorities: vec![
-                // ⚠️ REPLACE with real validator session keys before launch
-                (K::Alice.public().into()),  // Server 204 (main)
-                (K::Bob.public().into()),    // Server 166 (Main2)
-                (K::Charlie.public().into()),// Server 110 (Main3)
+                // Historical test-shaped genesis entries. Live authorities
+                // were rotated on chain; do not treat these as production keys.
+                (K::Alice.public().into()),
+                (K::Bob.public().into()),
+                (K::Charlie.public().into()),
             ],
         },
         grandpa: coco_substrate_runtime::GrandpaConfig {
             authorities: vec![
-                (EK::Alice.public().into(), 1),  // Server 204 (main)
-                (EK::Bob.public().into(), 1),    // Server 166 (Main2)
-                (EK::Charlie.public().into(), 1),// Server 110 (Main3)
+                // Historical test-shaped genesis entries; see note above.
+                (EK::Alice.public().into(), 1),
+                (EK::Bob.public().into(), 1),
+                (EK::Charlie.public().into(), 1),
             ],
             ..Default::default()
         },
         sudo: coco_substrate_runtime::SudoConfig {
-            // ⚠️ REPLACE with real governance multi-sig address
+            // Historical genesis value; live sudo is a production key.
             key: Some(K::Alice.to_account_id()),
         },
         ..Default::default()
