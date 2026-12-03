@@ -320,3 +320,205 @@ fn bridge_fee_requires_account() {
         );
     });
 }
+
+#[test]
+fn host_creation_starts_paused() {
+    new_test_ext().execute_with(|| {
+        assert_ok!(Bridge::create_host(
+            RuntimeOrigin::signed(alice()),
+            b"Alice Bridge".to_vec()
+        ));
+        let host = BridgeHosts::<Test>::get(0).unwrap();
+        assert_eq!(host.owner, alice());
+        assert!(host.paused);
+        assert_eq!(NextHostId::<Test>::get(), 1);
+    });
+}
+
+#[test]
+fn host_asset_registration_and_configuration() {
+    new_test_ext().execute_with(|| {
+        assert_ok!(Bridge::create_host(
+            RuntimeOrigin::signed(alice()),
+            b"Alice Bridge".to_vec()
+        ));
+        assert_ok!(Bridge::register_host_asset(
+            RuntimeOrigin::signed(alice()),
+            0,
+            SourceChain::Other(1),
+            b"AVAX".to_vec(),
+            b"Avalanche".to_vec(),
+            b"AVAX".to_vec(),
+            18,
+            100,
+            1_000,
+        ));
+        let asset = BridgeAssets::<Test>::get(0).unwrap();
+        assert_eq!(asset.local_asset_id, 0);
+        assert_eq!(asset.decimals, 18);
+        assert!(!asset.is_active);
+
+        let config = HostAssets::<Test>::get(0).unwrap();
+        assert_eq!(config.host_id, 0);
+        assert_eq!(config.min_amount, 100);
+        assert_eq!(config.per_tx_cap, 1_000);
+
+        assert_ok!(Bridge::configure_host_asset(
+            RuntimeOrigin::signed(alice()),
+            0,
+            0,
+            100,
+            1_000,
+            true,
+        ));
+        assert!(BridgeAssets::<Test>::get(0).unwrap().is_active);
+    });
+}
+
+#[test]
+fn host_asset_withdraw_enforces_min_and_cap() {
+    new_test_ext().execute_with(|| {
+        add_relayers(&[alice()]);
+        assert_ok!(Bridge::create_host(
+            RuntimeOrigin::signed(alice()),
+            b"Alice Bridge".to_vec()
+        ));
+        assert_ok!(Bridge::register_host_asset(
+            RuntimeOrigin::signed(alice()),
+            0,
+            SourceChain::Other(1),
+            b"AVAX".to_vec(),
+            b"Avalanche".to_vec(),
+            b"AVAX".to_vec(),
+            18,
+            100,
+            1_000,
+        ));
+        assert_ok!(Bridge::configure_host_asset(
+            RuntimeOrigin::signed(alice()),
+            0,
+            0,
+            100,
+            1_000,
+            true,
+        ));
+        assert_ok!(Bridge::set_host_paused(
+            RuntimeOrigin::signed(alice()),
+            0,
+            false
+        ));
+
+        assert_ok!(Bridge::deposit(
+            RuntimeOrigin::signed(alice()),
+            0,
+            500,
+            bob(),
+            b"avax-deposit-1".to_vec(),
+            SourceChain::Other(1),
+        ));
+        assert_eq!(balance_of(0, bob()), 500);
+
+        assert_noop!(
+            Bridge::withdraw(
+                RuntimeOrigin::signed(bob()),
+                0,
+                99,
+                b"avax-dest".to_vec(),
+                SourceChain::Other(1),
+            ),
+            Error::<Test>::BelowMinimum
+        );
+        assert_noop!(
+            Bridge::withdraw(
+                RuntimeOrigin::signed(bob()),
+                0,
+                1_001,
+                b"avax-dest".to_vec(),
+                SourceChain::Other(1),
+            ),
+            Error::<Test>::CapExceeded
+        );
+        assert_ok!(Bridge::withdraw(
+            RuntimeOrigin::signed(bob()),
+            0,
+            500,
+            b"avax-dest".to_vec(),
+            SourceChain::Other(1),
+        ));
+        assert_eq!(balance_of(0, bob()), 0);
+        let withdrawal = Bridge::get_withdrawal(&0).unwrap();
+        assert_eq!(withdrawal.amount, 500);
+    });
+}
+
+#[test]
+fn host_pause_blocks_deposit_and_withdraw() {
+    new_test_ext().execute_with(|| {
+        add_relayers(&[alice()]);
+        assert_ok!(Bridge::create_host(
+            RuntimeOrigin::signed(alice()),
+            b"Alice Bridge".to_vec()
+        ));
+        assert_ok!(Bridge::register_host_asset(
+            RuntimeOrigin::signed(alice()),
+            0,
+            SourceChain::Other(1),
+            b"AVAX".to_vec(),
+            b"Avalanche".to_vec(),
+            b"AVAX".to_vec(),
+            18,
+            100,
+            1_000,
+        ));
+        assert_ok!(Bridge::configure_host_asset(
+            RuntimeOrigin::signed(alice()),
+            0,
+            0,
+            100,
+            1_000,
+            true,
+        ));
+
+        assert_noop!(
+            Bridge::deposit(
+                RuntimeOrigin::signed(alice()),
+                0,
+                500,
+                bob(),
+                b"avax-deposit-2".to_vec(),
+                SourceChain::Other(1),
+            ),
+            Error::<Test>::HostPaused
+        );
+
+        assert_ok!(Bridge::set_host_paused(
+            RuntimeOrigin::signed(alice()),
+            0,
+            false
+        ));
+        assert_ok!(Bridge::deposit(
+            RuntimeOrigin::signed(alice()),
+            0,
+            500,
+            bob(),
+            b"avax-deposit-3".to_vec(),
+            SourceChain::Other(1),
+        ));
+
+        assert_ok!(Bridge::set_host_paused(
+            RuntimeOrigin::signed(alice()),
+            0,
+            true
+        ));
+        assert_noop!(
+            Bridge::withdraw(
+                RuntimeOrigin::signed(bob()),
+                0,
+                500,
+                b"avax-dest".to_vec(),
+                SourceChain::Other(1),
+            ),
+            Error::<Test>::HostPaused
+        );
+    });
+}

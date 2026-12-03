@@ -88,6 +88,10 @@ impl pallet_bridge::BridgedAssetManager<u64, u128> for MockAssets {
     fn asset_exists(_asset_id: u32) -> bool {
         true
     }
+
+    fn create_asset(_asset_id: u32, _min_balance: u128) -> DispatchResult {
+        Ok(())
+    }
 }
 
 pub fn balance_of(asset_id: u32, who: u64) -> u128 {

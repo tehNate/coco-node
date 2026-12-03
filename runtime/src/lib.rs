@@ -42,7 +42,7 @@ use sp_consensus_aura::sr25519::AuthorityId as AuraId;
 use sp_core::{crypto::KeyTypeId, OpaqueMetadata, H256};
 use sp_runtime::{
     create_runtime_str, generic, impl_opaque_keys,
-    traits::{BlakeTwo256, Block as BlockT, IdentifyAccount, NumberFor, One, Verify},
+    traits::{AccountIdConversion, BlakeTwo256, Block as BlockT, IdentifyAccount, NumberFor, One, Verify},
     transaction_validity::{TransactionSource, TransactionValidity},
     ApplyExtrinsicResult, MultiSignature,
 };
@@ -206,7 +206,7 @@ pub const VERSION: RuntimeVersion = RuntimeVersion {
     //   `spec_version`, and `authoring_version` are the same between Wasm and native.
     // This value is set to 100 to notify Polkadot-JS App (wss://polkadot.js.org/apps) to use
     //   the compatible custom types.
-    spec_version: 111,
+    spec_version: 112,
     impl_version: 1,
     apis: RUNTIME_API_VERSIONS,
     transaction_version: 1,
@@ -596,6 +596,8 @@ impl pallet_micro_finance::Config for Runtime {
     type MaxLeaseProducts = MaxLeaseProducts;
 }
 
+pub const BridgePalletId: PalletId = PalletId(*b"coco/bri");
+
 parameter_types! {
     pub const BridgeMaxStringLength: u32 = 100;
     pub const BridgeMaxRelayers: u32 = 10;
@@ -659,6 +661,16 @@ impl pallet_bridge::BridgedAssetManager<AccountId, Balance> for BridgeAssetsAdap
     }
     fn asset_exists(asset_id: u32) -> bool {
         <Assets as Inspect<AccountId>>::asset_exists(asset_id)
+    }
+    fn create_asset(asset_id: u32, min_balance: Balance) -> sp_runtime::DispatchResult {
+        let admin: AccountId = BridgePalletId.into_account_truncating();
+        pallet_assets::Pallet::<Runtime>::force_create(
+            frame_system::RawOrigin::Root.into(),
+            asset_id.into(),
+            sp_runtime::MultiAddress::Id(admin),
+            true,
+            min_balance,
+        )
     }
 }
 

@@ -43,6 +43,9 @@ pub trait BridgedAssetManager<AccountId, Balance> {
     fn burn_from(asset_id: u32, who: &AccountId, amount: Balance) -> DispatchResult;
     fn transfer(asset_id: u32, from: &AccountId, to: &AccountId, amount: Balance) -> DispatchResult;
     fn asset_exists(asset_id: u32) -> bool;
+    /// Create a local asset controlled by the bridge pallet. Used for
+    /// per-host wrapped assets so a host cannot mint its own backing.
+    fn create_asset(asset_id: u32, min_balance: Balance) -> DispatchResult;
 }
 
 impl<AccountId, Balance> BridgedAssetManager<AccountId, Balance> for () {
@@ -57,6 +60,9 @@ impl<AccountId, Balance> BridgedAssetManager<AccountId, Balance> for () {
     }
     fn asset_exists(_asset_id: u32) -> bool {
         true
+    }
+    fn create_asset(_asset_id: u32, _min_balance: Balance) -> DispatchResult {
+        Ok(())
     }
 }
 
@@ -125,6 +131,28 @@ pub mod pallet {
         pub decimals: u8,
         pub is_active: bool,
         pub total_bridged: u128,
+    }
+
+    /// A user-owned bridge host. The host's C-Chain contract owns the locked
+    /// principal; this record only tracks the CoCo-side ownership and pause
+    /// state for the host's wrapped assets.
+    #[derive(Encode, Decode, DecodeWithMemTracking, CloneNoBound, PartialEqNoBound, EqNoBound, DebugNoBound, TypeInfo, MaxEncodedLen)]
+    #[scale_info(skip_type_params(T))]
+    pub struct BridgeHost<T: Config> {
+        pub owner: T::AccountId,
+        pub name: BoundedVec<u8, T::MaxStringLength>,
+        pub paused: bool,
+    }
+
+    /// CoCo-side guardrails for a per-host wrapped asset. The Avalanche
+    /// contract enforces the same minimum and cap; this prevents a custom
+    /// client from burning an amount the relayer cannot release.
+    #[derive(Encode, Decode, DecodeWithMemTracking, CloneNoBound, PartialEqNoBound, EqNoBound, DebugNoBound, TypeInfo, MaxEncodedLen)]
+    #[scale_info(skip_type_params(T))]
+    pub struct HostAssetConfig<T: Config> {
+        pub host_id: u32,
+        pub min_amount: T::Balance,
+        pub per_tx_cap: T::Balance,
     }
 
     #[derive(Encode, Decode, DecodeWithMemTracking, CloneNoBound, PartialEqNoBound, EqNoBound, DebugNoBound, TypeInfo, MaxEncodedLen)]
@@ -254,6 +282,17 @@ pub mod pallet {
     pub type BridgeConfigStore<T: Config> = StorageValue<_, BridgeConfig<T>, ValueQuery>;
 
     #[pallet::storage]
+    pub type BridgeHosts<T: Config> =
+        StorageMap<_, Blake2_128Concat, u32, BridgeHost<T>, OptionQuery>;
+
+    #[pallet::storage]
+    pub type NextHostId<T: Config> = StorageValue<_, u32, ValueQuery>;
+
+    #[pallet::storage]
+    pub type HostAssets<T: Config> =
+        StorageMap<_, Blake2_128Concat, u32, HostAssetConfig<T>, OptionQuery>;
+
+    #[pallet::storage]
     pub type ProcessedSourceTxs<T: Config> = StorageMap<
         _,
         Blake2_128Concat,
@@ -279,6 +318,10 @@ pub mod pallet {
         BridgePaused { paused: bool },
         FeeConfigChanged { fee_percent: u32, fee_account: Option<T::AccountId> },
         TaxCollected { asset_id: u32, amount: u128, account: T::AccountId, kind: TaxKind },
+        HostCreated { host_id: u32, owner: T::AccountId },
+        HostPaused { host_id: u32, paused: bool },
+        HostAssetRegistered { host_id: u32, asset_id: u32, source_chain: SourceChain, symbol: Vec<u8> },
+        HostAssetConfigured { host_id: u32, asset_id: u32, min_amount: u128, per_tx_cap: u128, active: bool },
     }
 
     #[pallet::error]
@@ -310,6 +353,12 @@ pub mod pallet {
         NonceOverflow,
         InvalidFee,
         FeeAccountNotSet,
+        HostNotFound,
+        NotHostOwner,
+        HostPaused,
+        BelowMinimum,
+        NotHostAsset,
+        CapExceeded,
     }
 
     #[pallet::call]
@@ -425,7 +474,23 @@ pub mod pallet {
                 .clone()
                 .try_into()
                 .map_err(|_| Error::<T>::StringTooLong)?;
-            let net = Self::burn_with_fee(asset_id, &sender, amount)?;
+
+            let net: u128 = if let Some(config) = HostAssets::<T>::get(asset_id) {
+                let host = BridgeHosts::<T>::get(config.host_id)
+                    .ok_or(Error::<T>::HostNotFound)?;
+                ensure!(!host.paused, Error::<T>::HostPaused);
+                ensure!(amount >= config.min_amount, Error::<T>::BelowMinimum);
+                ensure!(
+                    config.per_tx_cap.is_zero() || amount <= config.per_tx_cap,
+                    Error::<T>::CapExceeded
+                );
+                let bal: u128 = amount.try_into().map_err(|_| Error::<T>::Overflow)?;
+                T::BridgedAssets::burn_from(asset_id, &sender, amount)?;
+                bal
+            } else {
+                Self::burn_with_fee(asset_id, &sender, amount)?
+            };
+
             let mut asset_mut = BridgeAssets::<T>::get(&asset_id).ok_or(Error::<T>::AssetNotFound)?;
             asset_mut.total_bridged = asset_mut.total_bridged.saturating_sub(net);
             BridgeAssets::<T>::insert(&asset_id, asset_mut);
@@ -671,11 +736,190 @@ pub mod pallet {
             });
             Ok(())
         }
+
+        /// Create a user-owned host bridge. The caller becomes the CoCo-side
+        /// owner. The host starts paused until its assets and Avalanche
+        /// contract are configured.
+        #[pallet::call_index(13)]
+        #[pallet::weight(Weight::from_parts(20_000_000, 0))]
+        pub fn create_host(origin: OriginFor<T>, name: Vec<u8>) -> DispatchResult {
+            let who = ensure_signed(origin)?;
+            let b_name: BoundedVec<u8, T::MaxStringLength> =
+                name.try_into().map_err(|_| Error::<T>::StringTooLong)?;
+            let host_id = NextHostId::<T>::get();
+            let next = host_id.checked_add(1).ok_or(Error::<T>::Overflow)?;
+
+            BridgeHosts::<T>::insert(
+                host_id,
+                BridgeHost {
+                    owner: who.clone(),
+                    name: b_name,
+                    paused: true,
+                },
+            );
+            NextHostId::<T>::set(next);
+            Self::deposit_event(Event::HostCreated { host_id, owner: who });
+            Self::deposit_event(Event::HostPaused { host_id, paused: true });
+            Ok(())
+        }
+
+        /// Register a per-host wrapped asset. The local `pallet-assets` asset
+        /// is created with the bridge pallet as admin, so the host cannot mint
+        /// its own backing. The asset starts inactive.
+        #[pallet::call_index(14)]
+        #[pallet::weight(Weight::from_parts(100_000_000, 0))]
+        pub fn register_host_asset(
+            origin: OriginFor<T>,
+            host_id: u32,
+            source_chain: SourceChain,
+            source_token_address: Vec<u8>,
+            name: Vec<u8>,
+            symbol: Vec<u8>,
+            decimals: u8,
+            min_amount: T::Balance,
+            per_tx_cap: T::Balance,
+        ) -> DispatchResult {
+            let who = ensure_signed(origin)?;
+            Self::ensure_host_owner(host_id, &who)?;
+            ensure!(
+                per_tx_cap.is_zero() || min_amount <= per_tx_cap,
+                Error::<T>::InvalidAmount
+            );
+
+            let asset_id = NextAssetId::<T>::get();
+            ensure!(
+                !BridgeAssets::<T>::contains_key(asset_id),
+                Error::<T>::AssetAlreadyRegistered
+            );
+
+            let b_addr: BoundedVec<u8, T::MaxStringLength> = source_token_address
+                .try_into()
+                .map_err(|_| Error::<T>::StringTooLong)?;
+            let b_name: BoundedVec<u8, T::MaxStringLength> =
+                name.try_into().map_err(|_| Error::<T>::StringTooLong)?;
+            let b_sym: BoundedVec<u8, T::MaxStringLength> =
+                symbol.clone().try_into().map_err(|_| Error::<T>::StringTooLong)?;
+
+            T::BridgedAssets::create_asset(asset_id, T::Balance::from(1u128))?;
+
+            BridgeAssets::<T>::insert(
+                asset_id,
+                BridgeAssetInfo {
+                    source_chain: source_chain.clone(),
+                    source_token_address: b_addr,
+                    local_asset_id: asset_id,
+                    name: b_name,
+                    symbol: b_sym,
+                    decimals,
+                    is_active: false,
+                    total_bridged: 0,
+                },
+            );
+            HostAssets::<T>::insert(
+                asset_id,
+                HostAssetConfig {
+                    host_id,
+                    min_amount,
+                    per_tx_cap,
+                },
+            );
+
+            let next = asset_id.checked_add(1).ok_or(Error::<T>::Overflow)?;
+            NextAssetId::<T>::set(next);
+            Self::deposit_event(Event::HostAssetRegistered {
+                host_id,
+                asset_id,
+                source_chain,
+                symbol,
+            });
+            Ok(())
+        }
+
+        /// Configure a host asset's minimum amount, per-transaction cap, and
+        /// active state. The Avalanche contract enforces the same values.
+        #[pallet::call_index(15)]
+        #[pallet::weight(Weight::from_parts(20_000_000, 0))]
+        pub fn configure_host_asset(
+            origin: OriginFor<T>,
+            host_id: u32,
+            asset_id: u32,
+            min_amount: T::Balance,
+            per_tx_cap: T::Balance,
+            active: bool,
+        ) -> DispatchResult {
+            let who = ensure_signed(origin)?;
+            Self::ensure_host_owner(host_id, &who)?;
+            ensure!(
+                per_tx_cap.is_zero() || min_amount <= per_tx_cap,
+                Error::<T>::InvalidAmount
+            );
+
+            let mut config = HostAssets::<T>::get(asset_id).ok_or(Error::<T>::AssetNotFound)?;
+            ensure!(config.host_id == host_id, Error::<T>::NotHostAsset);
+            config.min_amount = min_amount;
+            config.per_tx_cap = per_tx_cap;
+            HostAssets::<T>::insert(asset_id, config);
+
+            let mut asset = BridgeAssets::<T>::get(asset_id).ok_or(Error::<T>::AssetNotFound)?;
+            asset.is_active = active;
+            BridgeAssets::<T>::insert(asset_id, asset);
+
+            let min_u128: u128 = min_amount.try_into().map_err(|_| Error::<T>::Overflow)?;
+            let cap_u128: u128 = per_tx_cap.try_into().map_err(|_| Error::<T>::Overflow)?;
+            Self::deposit_event(Event::HostAssetConfigured {
+                host_id,
+                asset_id,
+                min_amount: min_u128,
+                per_tx_cap: cap_u128,
+                active,
+            });
+            Ok(())
+        }
+
+        /// Pause or unpause a host. The host owner controls this during normal
+        /// operation; `force_pause_host` is the root emergency path.
+        #[pallet::call_index(16)]
+        #[pallet::weight(Weight::from_parts(10_000_000, 0))]
+        pub fn set_host_paused(
+            origin: OriginFor<T>,
+            host_id: u32,
+            paused: bool,
+        ) -> DispatchResult {
+            let who = ensure_signed(origin)?;
+            Self::ensure_host_owner(host_id, &who)?;
+            let mut host = BridgeHosts::<T>::get(host_id).ok_or(Error::<T>::HostNotFound)?;
+            host.paused = paused;
+            BridgeHosts::<T>::insert(host_id, host);
+            Self::deposit_event(Event::HostPaused { host_id, paused });
+            Ok(())
+        }
+
+        /// Root emergency pause for a host.
+        #[pallet::call_index(17)]
+        #[pallet::weight(Weight::from_parts(10_000_000, 0))]
+        pub fn force_pause_host(
+            origin: OriginFor<T>,
+            host_id: u32,
+            paused: bool,
+        ) -> DispatchResult {
+            ensure_root(origin)?;
+            let mut host = BridgeHosts::<T>::get(host_id).ok_or(Error::<T>::HostNotFound)?;
+            host.paused = paused;
+            BridgeHosts::<T>::insert(host_id, host);
+            Self::deposit_event(Event::HostPaused { host_id, paused });
+            Ok(())
+        }
     }
 
     impl<T: Config> Pallet<T> {
         fn ensure_relayer(who: &T::AccountId) -> DispatchResult {
             ensure!(Relayers::<T>::get().contains(who), Error::<T>::NotRelayer);
+            Ok(())
+        }
+
+        fn ensure_host_owner(host_id: u32, who: &T::AccountId) -> DispatchResult {
+            let host = BridgeHosts::<T>::get(host_id).ok_or(Error::<T>::HostNotFound)?;
+            ensure!(host.owner == *who, Error::<T>::NotHostOwner);
             Ok(())
         }
 
@@ -767,7 +1011,15 @@ pub mod pallet {
             );
             ProcessedSourceTxs::<T>::insert(&b_hash, true);
             let bal: u128 = amount.try_into().map_err(|_| Error::<T>::Overflow)?;
-            let net = Self::mint_with_fee(asset_id, &recipient, amount)?;
+            let net: u128 = if let Some(config) = HostAssets::<T>::get(asset_id) {
+                let host = BridgeHosts::<T>::get(config.host_id)
+                    .ok_or(Error::<T>::HostNotFound)?;
+                ensure!(!host.paused, Error::<T>::HostPaused);
+                T::BridgedAssets::mint_into(asset_id, &recipient, amount)?;
+                bal
+            } else {
+                Self::mint_with_fee(asset_id, &recipient, amount)?
+            };
             T::AutoStake::on_deposit(&recipient, T::Balance::from(net));
             let nonce = DepositNonce::<T>::get();
             let next_nonce = nonce.checked_add(1).ok_or(Error::<T>::NonceOverflow)?;

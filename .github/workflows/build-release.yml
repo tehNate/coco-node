@@ -1,0 +1,51 @@
+name: build-release
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "spec*"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Install native dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang cmake libssl-dev pkg-config protobuf-compiler
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Build release artifacts
+        run: ./scripts/build-release.sh
+
+      - name: Verify checksums
+        run: |
+          cd dist
+          sha256sum -c SHA256SUMS.spec112
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: coco-spec112
+          path: dist/
+          if-no-files-found: error
