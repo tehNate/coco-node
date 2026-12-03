@@ -21,6 +21,12 @@ The public source for this runtime is the `spec112` branch of
 are published in
 [`tehNate/coco-validator-releases`](https://github.com/tehNate/coco-validator-releases).
 
+**Build reproducibility:** Substrate WASM embeds source paths. The published
+hash above is the artifact that passed the spec 111 → 112 → 111 → 112
+rehearsal. A rebuild from a different checkout path or toolchain produces a
+different hash. Use the published artifact for the approved upgrade; if you
+rebuild, re-run the full upgrade/rollback rehearsal before submitting it.
+
 ## What changed
 
 - New `BridgeHosts` registry: `host_id -> { owner, name, paused }`.

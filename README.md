@@ -62,7 +62,7 @@ cargo build --release --locked -p coco-substrate
 # wasm:   target/release/wbuild/coco-substrate-runtime/
 #         coco_substrate_runtime.compact.compressed.wasm
 
-# Reproducible release directory + checksums
+# Release directory + checksums
 ./scripts/build-release.sh
 ```
 

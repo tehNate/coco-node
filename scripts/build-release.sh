@@ -66,3 +66,5 @@ cat "$DIST/SHA256SUMS.spec${SPEC}"
 echo
 echo "Record the compact WASM hash in the release notes. Do not submit a"
 echo "mainnet setCode without written approval and a maintenance window."
+echo "A fresh build is path/toolchain-sensitive; re-run the upgrade rehearsal"
+echo "before using it on mainnet."
