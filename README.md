@@ -8,7 +8,12 @@ Source for the CoCo Substrate node and runtime. This is the chain code behind
 | Branch | Runtime | Use |
 |---|---|---|
 | `main` | **spec 111** | **Live mainnet** — sanctions, per-asset bridge, swap guard, tax hooks. |
+| `spec112` | **spec 112** | Host-bridge release candidate; not live until the approved `setCode`. |
 | `spec110` | **spec 110** | Historical rollback source only. Not the live runtime. |
+
+> **Spec 112 release:** the host-bridge runtime, tests, and release tooling are
+> on the `spec112` branch and in the `spec112-20261203` release. Mainnet remains
+> spec 111 until the approved `setCode`; see `docs/SPEC112.md` on that branch.
 
 The live mainnet is **spec 111**. The public chain spec is published in
 [`coco-validator`](https://github.com/tehNate/coco-validator) as
